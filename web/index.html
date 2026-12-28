@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PenGPT Hand Studio — Pick Up a New Hand</title>
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">✒</div>
+        <div>
+          <h1>PenGPT Hand Studio</h1>
+          <p class="subtitle">Upload 1 page → Box &amp; label words → Trace on pen tablet → Generate in that hand</p>
+        </div>
+      </div>
+      <div class="topbar-meta">
+        <span id="model-badge" class="status-pill">Connecting to PenGPT…</span>
+      </div>
+    </header>
+
+    <nav class="stepper" aria-label="Workflow steps">
+      <button class="step-tab active" data-step="1" type="button">
+        <span class="step-num">1</span>
+        <span class="step-info"><strong>Upload Page</strong><small>1 page English</small></span>
+      </button>
+      <span class="step-arrow" aria-hidden="true">→</span>
+      <button class="step-tab" data-step="2" type="button" disabled>
+        <span class="step-num">2</span>
+        <span class="step-info"><strong>Box &amp; Label</strong><small id="step2-sub">0 words</small></span>
+      </button>
+      <span class="step-arrow" aria-hidden="true">→</span>
+      <button class="step-tab" data-step="3" type="button" disabled>
+        <span class="step-num">3</span>
+        <span class="step-info"><strong>Trace Words</strong><small id="step3-sub">0 traced</small></span>
+      </button>
+      <span class="step-arrow" aria-hidden="true">→</span>
+      <button class="step-tab" data-step="4" type="button" disabled>
+        <span class="step-num">4</span>
+        <span class="step-info"><strong>Fit &amp; Generate</strong><small id="step4-sub">PenGPT hand</small></span>
+      </button>
+    </nav>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <main class="workspace">
+      <!-- STEP 1: UPLOAD PAGE -->
+      <section id="step-1" class="step-panel">
+        <div class="upload-stage">
+          <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload a page of English handwriting">
+            <input id="page-input" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" hidden>
+            <div class="dropzone-icon">📄</div>
+            <h2>Upload 1 Page of English Handwriting</h2>
+            <p class="muted">Drop a photo or scan here, or click to choose a file (PNG, JPG, WebP).</p>
+            <p class="muted small">Best results: dark ink on plain or lined paper, clear lighting, 3–8 legible words to trace.</p>
+            <div class="dropzone-actions">
+              <button id="choose-file-btn" class="btn primary" type="button">Choose Page Image</button>
+            </div>
+          </div>
+
+          <div id="upload-preview-card" class="card preview-card" hidden>
+            <div class="card-head">
+              <div>
+                <h3 id="upload-filename">page.jpg</h3>
+                <p id="upload-dims" class="muted small"></p>
+              </div>
+              <div class="row-actions">
+                <button id="change-page-btn" class="btn" type="button">Replace Image</button>
+                <button id="go-step-2-btn" class="btn primary" type="button">Next: Box &amp; Label Words →</button>
+              </div>
+            </div>
+            <div class="upload-thumb-wrap">
+              <img id="upload-preview-img" alt="Uploaded handwriting page preview">
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- STEP 2: WORD BOUNDING BOXES & LABELING -->
+      <section id="step-2" class="step-panel" hidden>
+        <div class="panel-toolbar">
+          <div class="toolbar-left">
+            <button id="auto-detect-btn" class="btn accent" type="button">✨ Auto-Detect Words</button>
+            <button id="clear-boxes-btn" class="btn" type="button">Clear All Boxes</button>
+            <span class="hint-text">Drag on the page to draw a box around any word. Click a box to select, move, resize, or label it.</span>
+          </div>
+          <div class="toolbar-right">
+            <button id="go-step-3-btn" class="btn primary" type="button" disabled>Next: Trace Selected Words →</button>
+          </div>
+        </div>
+
+        <div class="bbox-layout">
+          <div class="bbox-canvas-wrap card">
+            <canvas id="bbox-canvas"></canvas>
+          </div>
+
+          <aside class="bbox-sidebar card">
+            <div class="sidebar-head">
+              <h3>Words on Page</h3>
+              <span id="bbox-count-badge" class="badge">0 boxes</span>
+            </div>
+
+            <div id="selected-box-editor" class="box-editor" hidden>
+              <label for="box-label-input">Type the word inside Box #<span id="box-editor-num">1</span></label>
+              <div class="input-row">
+                <input id="box-label-input" type="text" placeholder="e.g. hello" autocomplete="off" spellcheck="false">
+                <button id="box-delete-btn" class="btn danger icon-btn" type="button" title="Delete box">✕</button>
+              </div>
+              <label class="checkbox-row">
+                <input id="box-include-check" type="checkbox" checked>
+                <span>Include this word for pen-tablet tracing</span>
+              </label>
+              <p class="muted small">Press <kbd>Enter</kbd> to jump to the next unlabeled box. Single English words (no spaces) work best.</p>
+            </div>
+
+            <div id="empty-boxes-hint" class="empty-hint">
+              Click <strong>Auto-Detect Words</strong> or drag a rectangle around 3–8 words on the page, then type each word.
+            </div>
+
+            <ul id="word-box-list" class="word-list"></ul>
+          </aside>
+        </div>
+      </section>
+
+      <!-- STEP 3: TRACE ON PEN TABLET -->
+      <section id="step-3" class="step-panel" hidden>
+        <div class="panel-toolbar">
+          <div class="toolbar-left">
+            <div class="trace-word-header">
+              <span class="muted small">Tracing word <strong id="trace-index-label">1 / 1</strong></span>
+              <h2 id="trace-word-title" class="trace-word-text">—</h2>
+            </div>
+          </div>
+          <div class="toolbar-right">
+            <label class="toggle-pill" title="Ignore finger touch while using a pen/stylus">
+              <input id="stylus-only-toggle" type="checkbox">
+              <span>Stylus-only (palm reject)</span>
+            </label>
+            <button id="go-step-4-btn" class="btn primary" type="button" disabled>Next: Fit New Hand →</button>
+          </div>
+        </div>
+
+        <div class="trace-layout">
+          <aside class="trace-queue card">
+            <div class="sidebar-head">
+              <h3>Selected Words</h3>
+              <span id="trace-progress-badge" class="badge">0 / 0</span>
+            </div>
+            <ul id="trace-word-list" class="word-list"></ul>
+          </aside>
+
+          <div class="trace-workbench">
+            <div class="card trace-stage-card">
+              <div class="trace-controls-bar">
+                <div class="control-group">
+                  <label for="overlay-opacity">Image opacity</label>
+                  <input id="overlay-opacity" type="range" min="0" max="85" value="38">
+                  <span id="overlay-opacity-val" class="mono small">38%</span>
+                </div>
+                <div class="control-group">
+                  <label class="checkbox-row compact">
+                    <input id="show-baseline-toggle" type="checkbox" checked>
+                    <span>Baseline guide</span>
+                  </label>
+                  <button id="reset-baseline-btn" class="btn sm" type="button" title="Let PenGPT auto-estimate baseline">Auto</button>
+                </div>
+                <div class="control-group">
+                  <span id="pointer-type-badge" class="badge subtle">Pen / Mouse ready</span>
+                </div>
+              </div>
+
+              <div class="trace-canvas-shell">
+                <canvas id="trace-canvas" width="960" height="400"></canvas>
+              </div>
+
+              <div class="trace-actions-bar">
+                <div class="row-actions">
+                  <button id="trace-undo-btn" class="btn" type="button" disabled>Undo Stroke</button>
+                  <button id="trace-clear-btn" class="btn" type="button" disabled>Clear Word</button>
+                  <button id="trace-replay-btn" class="btn" type="button" disabled>▶ Replay</button>
+                </div>
+                <span id="trace-stroke-status" class="muted small">Trace directly over the word on your pen tablet</span>
+                <div class="row-actions">
+                  <button id="trace-prev-btn" class="btn" type="button">← Prev</button>
+                  <button id="trace-next-btn" class="btn primary" type="button">Save &amp; Next →</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card grid-preview-card">
+              <div class="card-head compact">
+                <div>
+                  <h3>Live PenGPT Grid Preview <span class="muted small">(grid = 0.02)</span></h3>
+                  <p class="muted small">Shows the exact quantized stroke curve PenGPT sees during style fitting.</p>
+                </div>
+                <span id="grid-moves-badge" class="badge subtle">0 base moves</span>
+              </div>
+              <canvas id="grid-preview-canvas" width="960" height="160"></canvas>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- STEP 4: FIT NEW HAND & GENERATE -->
+      <section id="step-4" class="step-panel" hidden>
+        <div class="fit-layout">
+          <aside class="fit-sidebar card">
+            <h3>1. Fit New Hand (PenGPT)</h3>
+            <p class="muted small">Runs PenGPT's style-vector optimization on your traced words (frozen transformer + Adam on the 208-dim writer embedding + temperature calibration).</p>
+
+            <div class="traced-summary-grid" id="traced-summary-grid"></div>
+
+            <div class="form-field">
+              <label for="hand-name-input">Hand Name</label>
+              <input id="hand-name-input" type="text" value="My Traced Hand" maxlength="60">
+            </div>
+
+            <div class="form-row-2">
+              <div class="form-field">
+                <label for="fit-steps-select">Optimization Steps</label>
+                <select id="fit-steps-select">
+                  <option value="15">Quick (15 steps)</option>
+                  <option value="30" selected>Standard (30 steps — PenGPT default)</option>
+                  <option value="45">Fine (45 steps)</option>
+                </select>
+              </div>
+              <div class="form-field">
+                <label for="fit-lr-input">Learning Rate</label>
+                <input id="fit-lr-input" type="number" value="0.3" step="0.05" min="0.05" max="1.0">
+              </div>
+            </div>
+
+            <button id="fit-hand-btn" class="btn primary full-width" type="button">✨ Pick Up This New Hand</button>
+
+            <div id="fit-progress-box" class="fit-progress" hidden>
+              <div class="spinner" aria-hidden="true"></div>
+              <div>
+                <strong>Fitting writer style vector…</strong>
+                <p class="muted small" id="fit-progress-note">Optimizing 208-dim PenGPT style embedding (~15–25s on CPU).</p>
+              </div>
+            </div>
+
+            <div id="fit-result-card" class="fit-result" hidden>
+              <div class="fit-metrics">
+                <div><span class="muted small">Loss</span><strong id="fit-loss-val">—</strong></div>
+                <div><span class="muted small">Calibrated Temp</span><strong id="fit-temp-val">—</strong></div>
+                <div><span class="muted small">Time</span><strong id="fit-time-val">—</strong></div>
+              </div>
+              <canvas id="loss-chart" width="320" height="72"></canvas>
+              <div class="row-actions">
+                <button id="download-npy-btn" class="btn sm full-width" type="button">⬇ Download PenGPT Style (.npy)</button>
+              </div>
+            </div>
+          </aside>
+
+          <div class="generate-main">
+            <div id="verification-card" class="card" hidden>
+              <div class="card-head compact">
+                <div>
+                  <h3>Verification: Same Words Written by PenGPT</h3>
+                  <p class="muted small">How PenGPT rewrites your exact traced words using the newly fitted hand.</p>
+                </div>
+              </div>
+              <div id="same-words-svg" class="svg-stage compact-stage"></div>
+            </div>
+
+            <div class="card generate-card">
+              <div class="card-head">
+                <div>
+                  <h3>2. Generate Similar Handwriting</h3>
+                  <p class="muted small">Type any English text below to write it in your fitted hand (or compare with a built-in PenGPT writer).</p>
+                </div>
+                <div class="row-actions">
+                  <select id="writer-source-select" aria-label="Choose handwriting style">
+                    <option value="fitted">My Fitted Hand (fit first)</option>
+                  </select>
+                </div>
+              </div>
+
+              <textarea id="generate-text-input" rows="3" placeholder="Type any English sentence or paragraph…">The quick brown fox jumps over the lazy dog.
+Every pen stroke carries a personal rhythm.</textarea>
+
+              <div class="gen-controls">
+                <div class="control-group">
+                  <label for="gen-temp">Temp</label>
+                  <input id="gen-temp" type="range" min="0" max="1.2" step="0.05" value="0.45">
+                  <span id="gen-temp-val" class="mono small">0.45</span>
+                </div>
+                <div class="control-group">
+                  <label for="gen-topk">Top-k</label>
+                  <input id="gen-topk" type="number" min="0" max="50" value="5" class="mini-num">
+                </div>
+                <div class="control-group">
+                  <label for="gen-seed">Seed</label>
+                  <input id="gen-seed" type="number" min="0" max="99999" value="0" class="mini-num">
+                  <button id="randomize-seed-btn" class="btn sm" type="button" title="Try another handwriting variation">🎲</button>
+                </div>
+                <div class="control-group">
+                  <label>Ink</label>
+                  <div class="ink-swatches" id="ink-swatches">
+                    <button type="button" class="swatch active" data-color="#1a237e" style="--c:#1a237e" title="Fountain Blue"></button>
+                    <button type="button" class="swatch" data-color="#1f2937" style="--c:#1f2937" title="Charcoal"></button>
+                    <button type="button" class="swatch" data-color="#3f3f46" style="--c:#3f3f46" title="Graphite"></button>
+                    <button type="button" class="swatch" data-color="#5c3a21" style="--c:#5c3a21" title="Sepia"></button>
+                  </div>
+                </div>
+                <button id="generate-btn" class="btn primary" type="button">✒ Write Handwriting</button>
+              </div>
+
+              <div class="paper-stage" id="paper-stage">
+                <canvas id="gen-canvas" width="1100" height="420"></canvas>
+                <div id="gen-placeholder" class="paper-placeholder">
+                  Fit your traced hand on the left, then click <strong>Write Handwriting</strong> to generate strokes here.
+                </div>
+              </div>
+
+              <div class="gen-footer">
+                <span id="gen-status" class="muted small">Ready</span>
+                <div class="row-actions">
+                  <label class="checkbox-row compact">
+                    <input id="ruled-paper-toggle" type="checkbox" checked>
+                    <span>Ruled paper</span>
+                  </label>
+                  <button id="replay-gen-btn" class="btn sm" type="button" disabled>▶ Replay Pen</button>
+                  <button id="download-svg-btn" class="btn sm" type="button" disabled>⬇ SVG</button>
+                  <button id="download-png-btn" class="btn sm" type="button" disabled>⬇ PNG</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
